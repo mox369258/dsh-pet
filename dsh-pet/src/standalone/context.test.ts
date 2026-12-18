@@ -119,6 +119,35 @@ describe('createStandaloneContext —— 与 Cordis 对齐的语义', () => {
     assert.equal(typeof onOf(context)(), 'function');
     assert.equal(typeof commandsOf(context).register(), 'function');
   });
+
+  test('事件总线：on 注册的监听器收到 emit 的实参，注销后不再收到', () => {
+    const context = createStandaloneContext({ port: 1, logger: silentLogger() });
+    const on = onOf(context) as (name: string, fn: (...args: unknown[]) => void) => () => void;
+    const seen: unknown[][] = [];
+    const dispose = on('session/event', (session, event) => seen.push([session, event]));
+    context.emit('session/event', { id: 's1' }, { type: 'tool/call' });
+    assert.equal(seen.length, 1);
+    assert.deepEqual(seen[0], [{ id: 's1' }, { type: 'tool/call' }]);
+    dispose();
+    context.emit('session/event', { id: 's2' }, { type: 'turn/end' });
+    assert.equal(seen.length, 1, '注销后不应再收到事件');
+  });
+
+  test('事件总线：单个监听器抛错只记日志，不影响其余监听器', () => {
+    const logger = silentLogger();
+    const context = createStandaloneContext({ port: 1, logger });
+    const on = onOf(context) as (name: string, fn: (...args: unknown[]) => void) => () => void;
+    let reached = false;
+    on('session/event', () => {
+      throw new Error('坏监听器');
+    });
+    on('session/event', () => {
+      reached = true;
+    });
+    context.emit('session/event', {}, {});
+    assert.equal(reached, true, '前一个监听器抛错不能拦住后一个');
+    assert.match(logger.errors.join('\n'), /坏监听器/);
+  });
 });
 
 describe('服务替身的降级口径 —— 显式失败，不假装成功', () => {

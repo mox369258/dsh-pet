@@ -59,6 +59,12 @@ export interface StandaloneContext {
   routes: RegisteredRoute[];
   /** 初始化期间被记录下来的异常，每项都已打日志。 */
   failures: string[];
+  /**
+   * 向伪 ctx 的事件总线投递一条事件，供 /session-event 路由把 DSH 会话事件注入插件。
+   * @param name - 事件名（如 `session/event`、`agent/error`）。
+   * @param args - 原样转给监听器的实参。
+   */
+  emit(name: string, ...args: unknown[]): void;
   /** 释放全部 effect：停桌面 Helper、清周期定时器。 */
   dispose(): Promise<void>;
 }
@@ -127,6 +133,41 @@ function createServiceRegistry(services: Map<string, unknown>, attrs: () => Reco
 }
 
 /**
+ * 事件总线：独立模式在「HTTP 事件注入」与插件 `ctx.on` 监听器之间转接会话事件。
+ *
+ * 与 Cordis 同名方法语义一致：`on` 注册并返回注销函数，`emit` 同步触发当前监听器。
+ * 单个监听器抛错只记日志、不影响其余监听器（一条坏事件不该让整只宠物卡住）。
+ */
+function createEventBus(logger: StandaloneLogger) {
+  const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  return {
+    on(name: string, listener: (...args: unknown[]) => void): () => void {
+      let set = listeners.get(name);
+      if (set === undefined) listeners.set(name, (set = new Set()));
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+        if (set.size === 0 && listeners.get(name) === set) listeners.delete(name);
+      };
+    },
+    emit(name: string, ...args: unknown[]): void {
+      const set = listeners.get(name);
+      if (set === undefined) return;
+      for (const listener of [...set]) {
+        try {
+          listener(...args);
+        } catch (error) {
+          logger.error(`事件 ${name} 的监听器失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    },
+    clear(): void {
+      listeners.clear();
+    },
+  };
+}
+
+/**
  * 创建独立模式的伪 ctx。
  * @param options - 端口、日志器与可选的路由收集数组。
  * @returns 伪 ctx、路由列表、初始化失败记录与释放函数。
@@ -143,14 +184,13 @@ export function createStandaloneContext(options: StandaloneContextOptions): Stan
 
   const portOf = (): number => (typeof options.port === 'function' ? options.port() : options.port);
   const webServer = createWebServer(routes, portOf);
+  const events = createEventBus(logger);
 
   const context: Record<string, unknown> = {
     effect: createEffectRunner(disposers, failures, logger),
     ...createServiceRegistry(services, () => context),
-    /** 独立模式没有 DSH 会话事件：不订阅，工作状态保持空闲。 */
-    on(): () => void {
-      return () => {};
-    },
+    on: events.on,
+    emit: events.emit,
     logger,
     webServer,
     connection: { authenticatedUrl: options.authenticatedUrl ?? ((baseUrl: string): string => baseUrl) },
@@ -180,10 +220,12 @@ export function createStandaloneContext(options: StandaloneContextOptions): Stan
     ctx: context,
     routes,
     failures,
+    emit: events.emit,
     async dispose(): Promise<void> {
       if (disposed) return;
       disposed = true;
       ai?.dispose();
+      events.clear();
       for (const dispose of disposers.splice(0).reverse()) {
         try {
           await dispose();

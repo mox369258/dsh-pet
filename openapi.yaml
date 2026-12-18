@@ -293,6 +293,64 @@ paths:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
 
+  /dsh-pet-7340/session-event:
+    post:
+      tags: [Action]
+      operationId: injectSessionEvent
+      summary: 注入 DSH 会话事件（独立模式工作联动）
+      description: |
+        给外部转发器（如 DSH 桌面版的转发插件）一个事件注入点：把 DSH 的
+        `session/event` / `agent/error` 原样投进来，宿主半侧现有的工作联动监听器据此切档位、
+        生成通知。仅独立模式的伪 ctx 提供事件总线，DSH 内运行时不支持此路由。
+
+        - `event` 只能是 `session/event` 或 `agent/error`。
+        - `session/event` 需带 `session`（至少 `id` / `header.id` / `header.origin`）与 `payload`（事件体：
+          `type` / `seq` / `data`）；`agent/error` 只需 `payload`。
+        - 单条事件体上限 1 MiB。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event:
+                  type: string
+                  enum: [session/event, agent/error]
+                session:
+                  type: object
+                  description: "session/event 必填；只读取 id、header.id、header.origin。"
+                payload:
+                  type: object
+                  description: "事件体，原样投递给监听器。"
+      responses:
+        "200":
+          description: 注入被接受；非法 event / 缺 session 时同样是 200 + bad-request 失败实体。
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      ok: { type: boolean, enum: [true] }
+                      event: { type: string }
+                  - $ref: "#/components/schemas/FailureResponse"
+        "400":
+          description: "请求体不是合法 JSON（`reason: invalid-json`）。"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "413":
+          description: "请求体超过 1 MiB（`reason: payload-too-large`）。"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureResponse"
+
   /dsh-pet-7340/page-visible:
     post:
       tags: [Action]

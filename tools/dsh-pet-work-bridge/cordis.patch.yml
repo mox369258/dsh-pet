@@ -1,0 +1,4 @@
+# 本地插件：把 DSH 桌面版会话事件转发给独立版桌宠。
+- insert:
+    - id: dsh-pet-work-bridge
+      name: dsh-pet-work-bridge

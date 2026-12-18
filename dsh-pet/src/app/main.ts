@@ -22,6 +22,7 @@ import { packageVersion } from '../standalone/check.ts';
 import { createStandaloneContext, type RegisteredRoute } from '../standalone/context.ts';
 import { configPathsFor } from '../standalone/options.ts';
 import { createRequestSecurity } from '../standalone/request-security.ts';
+import { writeStandaloneRuntime } from '../standalone/runtime-state.ts';
 
 import { installDesktopAuth, type DesktopSession } from './desktop-auth.ts';
 import { startRouter } from './router.ts';
@@ -155,6 +156,20 @@ async function boot(): Promise<void> {
   log(`本机服务 ${origin}`);
   log(`数据目录 ${dataRoot}（${dataRoot === localDataRoot ? '程序目录' : 'DSH 目录'}）`);
 
+  // 与 CLI 一样落运行状态：DSH 侧的会话事件转发插件据此读到本机端口与令牌，把事件投进 /session-event。
+  // 写失败不该让桌宠起不来——记日志后继续，转发插件那边会因为没有状态文件而静默失联。
+  let releaseRuntime: (() => void) | undefined;
+  try {
+    releaseRuntime = writeStandaloneRuntime(dshHomeDir(), {
+      port,
+      token: security.token,
+      settingsUrl: security.authenticatedUrl(origin),
+      pluginRoot: packageRoot,
+    });
+  } catch (error) {
+    log(`运行状态写入失败（事件转发将不可用）：${error instanceof Error ? error.message : String(error)}`);
+  }
+
   // 先把「我自己就是应用」告诉插件，再 apply：apply 内部据此短路 spawn 与下载
   process.env.DSH_PET_IN_PROCESS = '1';
   process.env.DSH_PET_APP_MODE = '1';
@@ -204,6 +219,7 @@ async function boot(): Promise<void> {
     void ai.dispose();
     void context.dispose().catch(() => undefined);
     void server.close().catch(() => undefined);
+    releaseRuntime?.();
   });
 }
 

@@ -71,7 +71,14 @@ export function apply(ctx: any): void {
     EXTERNAL_WORK_SESSION,
     nextExternalWorkSeq,
   } = setup;
-  const workStatusBridge = createWorkStatusBridge({ state, workStatus, EXTERNAL_WORK_SESSION });
+  // 独立模式的伪 ctx 带 emit（事件经 /session-event 注入，已串行化）；DSH 宿主没有。
+  // 独立模式事件链路本身就有 HTTP 延迟，用更短的抖动窗口，避免「首次切换卡 5 秒」的观感。
+  const workStatusBridge = createWorkStatusBridge({
+    state,
+    workStatus,
+    EXTERNAL_WORK_SESSION,
+    ...(typeof (ctx as { emit?: unknown }).emit === 'function' ? { gapMs: 800 } : {}),
+  });
   const { publishWorkStatus, stopWorkStatusFlush } = workStatusBridge;
   const downloadReport = createDownloadReport({
     EXTERNAL_WORK_SESSION,

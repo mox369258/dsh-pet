@@ -118,8 +118,15 @@ export interface PetRouteDeps {
   readonly sleepBlocked: (petId: string, params: URLSearchParams) => RouteResult | null;
   /** 插件日志出口（文件 + 终端）。 */
   readonly log: FileLogger;
-  /** 宿主上下文的最小结构：路由只用到 logger 与 llm 服务。 */
-  readonly ctx: { logger?: { warn?(message: string): void }; llm?: unknown };
+  /**
+   * 宿主上下文的最小结构：路由只用到 logger、llm 服务与事件投递。
+   * `emit` 由独立模式的伪 ctx 提供（会话事件注入），DSH 宿主里也存在但本路由不依赖它。
+   */
+  readonly ctx: {
+    logger?: { warn?(message: string): void };
+    llm?: unknown;
+    emit?: (name: string, ...args: unknown[]) => void;
+  };
   /** 文件宠物目录（`pet/`）。 */
   readonly petConfigDir: string;
   /** 把最新工作状态写进轮询快照。 */

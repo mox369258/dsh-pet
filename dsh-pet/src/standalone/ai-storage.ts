@@ -30,6 +30,14 @@ import { currentPetDataDir } from '../host/pet-data-location.ts';
 /** 配置文件的字节上限。 */
 const MAX_CONFIG_BYTES = 32_768;
 
+/**
+ * 内置宽授权主体的 SID（写死，不接受外部输入）：Everyone / Authenticated Users / BUILTIN\Users。
+ * 新建文件会从父目录继承并固化这些 ACE（如程序目录 data/ 下）；`/inheritance:r` 只阻止后续继承，
+ * `/grant:r` 只替换当前 SID 的授权，二者都不会移除已固化的宽 ACE——必须显式 `/remove:g`。
+ * 否则 readAiSettings() 的 ACL 自检会判为 Unsafe settings permissions，启动在写日志前退出（issue #476）。
+ */
+const WIDE_ACCESS_SIDS = ['*S-1-1-0', '*S-1-5-11', '*S-1-5-32-545'] as const;
+
 /** 只把权限授给当前用户；绝不把 shell 命令、账户名或未校验的 SID 交给 icacls。 */
 function restrictFile(path: string): void {
   if (process.platform !== 'win32') {
@@ -45,7 +53,7 @@ function restrictFile(path: string): void {
   if (!sid) throw new Error('Cannot identify file owner');
   execFileSync(
     join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe'),
-    [path, '/inheritance:r', '/grant:r', `*${sid}:F`],
+    [path, '/inheritance:r', '/remove:g', ...WIDE_ACCESS_SIDS, '/grant:r', `*${sid}:F`],
     { stdio: 'pipe', windowsHide: true },
   );
 }

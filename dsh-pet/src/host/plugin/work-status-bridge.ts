@@ -8,7 +8,13 @@
 import type { HostSetup } from './setup.ts';
 
 /** 工作状态桥的输入：轮询快照、工作状态 store，以及判定「外部槽」用的哨兵会话 id。 */
-export type WorkStatusBridgeInput = Pick<HostSetup, 'state' | 'workStatus' | 'EXTERNAL_WORK_SESSION'>;
+export type WorkStatusBridgeInput = Pick<HostSetup, 'state' | 'workStatus' | 'EXTERNAL_WORK_SESSION'> & {
+  /**
+   * working→result 的防抖窗口（毫秒）。DSH 内保持 5000 防工具秒回刷屏；
+   * 独立版事件经 HTTP 转发已串行化、延迟更高，用更短的窗口避免用户感知到明显卡顿。
+   */
+  readonly gapMs?: number;
+};
 
 /**
  * 创建工作状态桥。
@@ -18,7 +24,7 @@ export function createWorkStatusBridge(deps: WorkStatusBridgeInput) {
   // 工作状态快照写进 S：内容真的变了才写（每次写都推进 counter，前端据此重播档位动画）。
   // 只压「距上次写入不足 WORK_STATE_GAP_MS 的 working → result」——工具秒回时会来回切十几次，
   // 每切一次前端就把片段从第 0 帧重播；反向不压（开工迟到比多换一次片更糟），终态不压。
-  const WORK_STATE_GAP_MS = 5000;
+  const WORK_STATE_GAP_MS = deps.gapMs ?? 5000;
 
   let publishedWork = '\u0000';
 
