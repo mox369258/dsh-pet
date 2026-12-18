@@ -33,7 +33,9 @@ export function createDeepseekAsrProvider(deps: { resolveKey: ResolveKey }): Spe
       if (!key) throw new SpeechUnavailableError('DEEPSEEK_API_KEY is not configured');
       const form = new FormData();
       // 官方按文件内容检测格式，这里的 MIME 只影响服务端选路；端侧产出的就是 WAV
-      form.append('file', new Blob([audio], { type: 'audio/wav' }), 'speech.wav');
+      // slice() 把 Uint8Array<ArrayBufferLike> 收窄为 Uint8Array<ArrayBuffer>，
+      // 兼容 TS 5.7+ 对 BlobPart 的严格约束（否则 npm run types 报 TS2322）。
+      form.append('file', new Blob([audio.slice()], { type: 'audio/wav' }), 'speech.wav');
       const res = await fetch(ASR_ENDPOINT, {
         method: 'POST',
         headers: { authorization: `Bearer ${key}` },
