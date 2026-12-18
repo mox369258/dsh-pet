@@ -181,6 +181,48 @@ test('语音密钥独立于对话密钥：单独保存、单独清空、互不�
   }
 });
 
+test('Azure 语音密钥与区域：单独保存、不回显，清除只清密钥、区域可清空可重载', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'pet-ai-azure-'));
+  try {
+    const store = createAiConfig(home);
+    assert.equal(store.publicSettings().hasAzureSpeechKey, false);
+    assert.equal(store.publicSettings().azureSpeechRegion, '');
+    const saved = await store.save({ ...configured, azureSpeechKey: 'azure-secret', azureSpeechRegion: 'eastasia' });
+    assert.equal(saved.hasAzureSpeechKey, true);
+    assert.equal(saved.azureSpeechRegion, 'eastasia');
+    assert.equal('azureSpeechKey' in saved, false, '密钥不回显');
+    // 留空保留已存的密钥与区域
+    const kept = await store.save({ ...configured, azureSpeechKey: '', azureSpeechRegion: 'eastasia' });
+    assert.equal(kept.hasAzureSpeechKey, true);
+    assert.equal(store.current().azureSpeechKey, 'azure-secret');
+    // 清 Azure 密钥不动区域，也不动 DeepSeek 语音密钥与对话密钥
+    await store.save({ deepseekApiKey: 'ds-secret' });
+    const cleared = await store.save({ clearAzureSpeechKey: true });
+    assert.equal(cleared.hasAzureSpeechKey, false);
+    assert.equal(cleared.azureSpeechRegion, 'eastasia');
+    assert.equal(store.current().azureSpeechKey, '');
+    assert.equal(store.current().deepseekApiKey, 'ds-secret');
+    assert.equal(createAiConfig(home).current().azureSpeechRegion, 'eastasia', '区域已落盘可重载');
+    // 区域可以主动清空，但非法区域与「清空+写入」同时出现直接拒绝
+    assert.equal((await store.save({ azureSpeechRegion: '' })).azureSpeechRegion, '');
+    assert.equal(createAiConfig(home).current().azureSpeechRegion, '');
+    assert.throws(
+      () => validateSettings({ azureSpeechRegion: 'East Asia' }, store.current()),
+      /Invalid standalone AI settings/,
+    );
+    assert.throws(
+      () => validateSettings({ azureSpeechRegion: 'eastasia.evil.com' }, store.current()),
+      /Invalid standalone AI settings/,
+    );
+    assert.throws(
+      () => validateSettings({ clearAzureSpeechKey: true, azureSpeechKey: 'x' }, store.current()),
+      /Invalid standalone AI settings/,
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('清空与写入同时出现时拒绝，意图不明', () => {
   assert.throws(
     () => validateSettings({ clearKey: true, keys: { CUSTOM_API_KEY: 'x' } }, DEFAULT_AI_SETTINGS),

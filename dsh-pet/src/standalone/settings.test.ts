@@ -304,7 +304,10 @@ test('public settings are an allowlist even if backend accidentally includes cre
     services: [{ id: 'custom', label: '自定义' }],
     apiKey: 'never expose',
     token: 'never expose',
+    azureSpeechKey: 'never expose',
     hasKey: true,
+    hasAzureSpeechKey: true,
+    azureSpeechRegion: 'eastasia',
     model: 'x',
     enabled: false,
   });
@@ -314,6 +317,8 @@ test('public settings are an allowlist even if backend accidentally includes cre
     profiles: { custom: { protocol: 'anthropic', baseUrl: '', model: '' } },
     services: [{ id: 'custom', label: '自定义' }],
     hasKey: true,
+    hasAzureSpeechKey: true,
+    azureSpeechRegion: 'eastasia',
     model: 'x',
   });
   assert.equal(JSON.stringify(actual).includes('never expose'), false);

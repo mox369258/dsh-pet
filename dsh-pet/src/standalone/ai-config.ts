@@ -46,6 +46,10 @@ interface StoredAiSettings {
   timeoutMs: number;
   /** 仅 DeepSeek 语音（TTS / ASR）用的密钥，与任何服务的对话密钥都分开。 */
   deepseekApiKey: string;
+  /** 仅 Azure 语音（TTS）用的密钥，与对话密钥、DeepSeek 语音密钥都分开。 */
+  azureSpeechKey: string;
+  /** Azure 语音资源的区域（如 eastasia）；终结点由它拼出，空串表示未配置。 */
+  azureSpeechRegion: string;
   automaticWhispers: boolean;
   whisperIntervalSec: number;
   /** 兼容旧配置文件的遗留字段，恒为 true；旧文件里的 false 读入后即被覆盖。 */
@@ -88,6 +92,10 @@ export interface StandaloneAiPublicSettings {
   hasKey: boolean;
   /** 是否已保存 DeepSeek 语音密钥，不回传密钥本身。 */
   hasDeepseekKey: boolean;
+  /** 是否已保存 Azure 语音密钥，不回传密钥本身。 */
+  hasAzureSpeechKey: boolean;
+  /** Azure 语音资源的区域；不是密钥，可回传。 */
+  azureSpeechRegion: string;
   /** 已保存密钥的键名，用于在切换服务商时显示各自的状态。 */
   savedKeys: KeyName[];
 }
@@ -117,6 +125,8 @@ const DEFAULT_STORED: Readonly<StoredAiSettings> = Object.freeze({
   maxTokens: 1024,
   timeoutMs: 30_000,
   deepseekApiKey: '',
+  azureSpeechKey: '',
+  azureSpeechRegion: '',
   automaticWhispers: false,
   whisperIntervalSec: 300,
   enabled: true,
@@ -166,6 +176,15 @@ const secret = z
   .max(4096)
   .refine((s) => !containsControlChar(s) && !/\s/.test(s));
 
+/**
+ * Azure 区域名：会被拼进 `https://{region}.tts.speech.microsoft.com` 的主机，只允许小写字母、数字与连字符；
+ * 空串表示未配置（与语音合成实现里的校验同形）。
+ */
+const azureRegion = z
+  .string()
+  .max(40)
+  .refine((s) => s === '' || /^[a-z0-9][a-z0-9-]*$/.test(s));
+
 /** 一个服务商 profile 的字段契约。 */
 const profileSchema = z
   .object({
@@ -207,6 +226,8 @@ const persistedSchema = z
     maxTokens: z.number().int().min(128).max(4096),
     timeoutMs: z.number().int().min(1000).max(60_000),
     deepseekApiKey: secret,
+    azureSpeechKey: secret,
+    azureSpeechRegion: azureRegion,
     automaticWhispers: z.boolean(),
     whisperIntervalSec: z.number().int().min(60).max(86400),
     enabled: z.boolean(),
@@ -222,10 +243,13 @@ const patchSchema = z
     maxTokens: z.number().int().min(128).max(4096).optional(),
     timeoutMs: z.number().int().min(1000).max(60_000).optional(),
     deepseekApiKey: secret.optional(),
+    azureSpeechKey: secret.optional(),
+    azureSpeechRegion: azureRegion.optional(),
     automaticWhispers: z.boolean().optional(),
     whisperIntervalSec: z.number().int().min(60).max(86400).optional(),
     clearKey: z.boolean().optional(),
     clearDeepseekKey: z.boolean().optional(),
+    clearAzureSpeechKey: z.boolean().optional(),
     /** 旧文件会带这个键；读盘时整份配置也走补丁校验，所以必须接受，但取值一律被覆盖成 true。 */
     enabled: z.boolean().optional(),
   })
@@ -291,8 +315,9 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
     // 清空与写入同时出现时意图不明，直接拒绝。
     if (patch.clearKey && written.length > 0) throw new Error('Conflicting key changes');
     if (patch.clearDeepseekKey && patch.deepseekApiKey) throw new Error('Conflicting key changes');
+    if (patch.clearAzureSpeechKey && patch.azureSpeechKey) throw new Error('Conflicting key changes');
 
-    const { clearKey, clearDeepseekKey, keys: _keys, profiles: _profiles, ...values } = patch;
+    const { clearKey, clearDeepseekKey, clearAzureSpeechKey, keys: _keys, profiles: _profiles, ...values } = patch;
     void _keys;
     void _profiles;
 
@@ -306,6 +331,9 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
     const profiles: ProfileMap = { ...previous.profiles, ...(patch.profiles ?? {}) };
 
     const deepseekApiKey = clearDeepseekKey ? '' : values.deepseekApiKey || previous.deepseekApiKey;
+    const azureSpeechKey = clearAzureSpeechKey ? '' : values.azureSpeechKey || previous.azureSpeechKey;
+    // 区域不是密钥：空串是合法取值（用户主动清空），只有未提交才沿用旧值
+    const azureSpeechRegion = values.azureSpeechRegion ?? previous.azureSpeechRegion;
 
     // 配置填一半只是暂时不可用，不该连保存都拒绝；启用位不再有语义，一律写回 true。
     const stored = persistedSchema.parse({
@@ -315,6 +343,8 @@ export function validateSettings(input: unknown, previous: Readonly<StandaloneAi
       maxTokens: values.maxTokens ?? previous.maxTokens,
       timeoutMs: values.timeoutMs ?? previous.timeoutMs,
       deepseekApiKey,
+      azureSpeechKey,
+      azureSpeechRegion,
       automaticWhispers: values.automaticWhispers ?? previous.automaticWhispers,
       whisperIntervalSec: values.whisperIntervalSec ?? previous.whisperIntervalSec,
       enabled: true,
@@ -341,13 +371,14 @@ export function persistedSettings(settings: Readonly<StandaloneAiSettings>): Sto
 
 /** 去掉密钥与启用位，只保留密钥是否已保存。 */
 function redact(settings: Readonly<StandaloneAiSettings>): StandaloneAiPublicSettings {
-  const { apiKey, deepseekApiKey, enabled, keys, ...rest } = settings;
+  const { apiKey, deepseekApiKey, azureSpeechKey, enabled, keys, ...rest } = settings;
   // 启用位只为旧文件保留，不进对外视图；解构出来显式丢弃，否则 lint 会当成未使用变量。
   void enabled;
   return {
     ...rest,
     hasKey: apiKey.length > 0,
     hasDeepseekKey: deepseekApiKey.length > 0,
+    hasAzureSpeechKey: azureSpeechKey.length > 0,
     savedKeys: KEY_NAMES.filter((name) => keys[name].length > 0),
   };
 }

@@ -117,6 +117,11 @@ function populateAi(data) {
   byId('deepseek-key-actions').hidden = data.hasDeepseekKey !== true;
   byId('deepseekApiKey').value = '';
   byId('deepseekApiKey').disabled = false;
+  byId('azure-key-state').textContent = data.hasAzureSpeechKey ? '已保存 · 不回显' : '尚未设置';
+  byId('azure-key-actions').hidden = data.hasAzureSpeechKey !== true;
+  byId('azureSpeechKey').value = '';
+  byId('azureSpeechKey').disabled = false;
+  byId('azureSpeechRegion').value = typeof data.azureSpeechRegion === 'string' ? data.azureSpeechRegion : '';
 }
 
 /** 用户换了服务商：回填该家自己的协议/地址/模型，其余状态跟着走。 */
@@ -226,6 +231,25 @@ function wireDeepseekKeyDelete(status) {
   });
 }
 
+function wireAzureKeyDelete(status) {
+  byId('azure-key-delete').addEventListener('click', async () => {
+    const confirmed = await confirmDialog({
+      title: '删除已保存的 Azure 密钥',
+      text: '删除后「Azure 语音」音色将不可用，直到重新填写密钥；已保存的语音区域不受影响。',
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!confirmed) return;
+    setStatus(status, '正在删除 Azure 密钥…');
+    try {
+      populateAi(await aiRequest('POST', { clearAzureSpeechKey: true }));
+      setStatus(status, '已删除保存的 Azure 密钥。', 'ok');
+    } catch (error) {
+      setStatus(status, error && error.message ? error.message : String(error), 'error');
+    }
+  });
+}
+
 function wireTest(testBtn, testResult) {
   testBtn.addEventListener('click', async () => {
     testBtn.disabled = true;
@@ -287,9 +311,12 @@ function wireSave(form, save, status) {
       keys: keys,
       profiles: profiles,
       deepseekApiKey: byId('deepseekApiKey').value,
+      azureSpeechKey: byId('azureSpeechKey').value,
+      azureSpeechRegion: byId('azureSpeechRegion').value.trim(),
     };
     byId('apiKey').value = '';
     byId('deepseekApiKey').value = '';
+    byId('azureSpeechKey').value = '';
     try {
       populateAi(await aiRequest('POST', input));
       setStatus(status, '已保存到本机。', 'ok');
@@ -306,6 +333,7 @@ function wireAiPanel() {
   const status = byId('status');
   wireKeyDelete(status);
   wireDeepseekKeyDelete(status);
+  wireAzureKeyDelete(status);
   wireTest(byId('test-btn'), byId('test-result'));
   wireBalanceQuery();
   wireSave(byId('settings'), byId('save'), status);

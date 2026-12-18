@@ -9,21 +9,16 @@
  * 原文即可，再转一次会把 `&` 念成「amp」。协议变动时只需升级依赖，这里不改代码。
  * @module dsh-pet/src/host/voice/edge
  */
+import { VoiceSynthError } from './synth-error.ts';
 import type { SynthInput } from './types.ts';
+
+export { VoiceSynthError };
 
 /** 依赖的模块形状：运行时代码只出现在按需 import 处。 */
 type EdgeTtsModule = typeof import('@andresaya/edge-tts');
 
 /** 依赖自带的静默超时（ms）：每来一帧就重置，只能防卡死，不能当总时限用。 */
 const SYNTHESIS_TIMEOUT_MS = 15_000;
-
-/** 合成失败：上层据此回 `generate-error`，不区分上游细节。 */
-export class VoiceSynthError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'VoiceSynthError';
-  }
-}
 
 /**
  * 把一段文本合成为 mp3 字节。

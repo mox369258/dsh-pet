@@ -27,6 +27,7 @@ function modelService() {
     isReady: () => true,
     balanceAuth: () => ({ provider: 'deepseek-official', apiKey: 'fake-key' }),
     deepseekKey: () => '',
+    azureSpeech: () => ({ key: '', region: '' }),
     dispose: () => calls.push('dispose'),
   };
 }

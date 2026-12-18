@@ -29,6 +29,12 @@ export interface StandaloneModelService {
    * 这个字段让「对话走别家、语音仍用 DeepSeek」成立。
    */
   deepseekKey(): string;
+  /**
+   * Azure 语音服务（合成）用的密钥与区域；空串表示未配置。
+   *
+   * 与 {@link deepseekKey} 同理：独立模式没有 DSH 的凭据存储，由这里把本机保存的值交给宿主半侧。
+   */
+  azureSpeech(): { key: string; region: string };
   dispose(): void;
 }
 

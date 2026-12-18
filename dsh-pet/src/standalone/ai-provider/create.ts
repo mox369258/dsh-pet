@@ -135,6 +135,7 @@ export function createStandaloneAi(
       return { provider: service, apiKey: store.current().keys[serviceKeyName(service)] };
     },
     deepseekKey: () => store.current().deepseekApiKey,
+    azureSpeech: () => ({ key: store.current().azureSpeechKey, region: store.current().azureSpeechRegion }),
     testConnection: (input) =>
       runtime.disposed
         ? Promise.resolve({ ok: false, message: '服务已关闭' })

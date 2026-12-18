@@ -35,6 +35,8 @@ import { ensureDeepseekAsrProvider } from './voice/builtin-deepseek-asr.ts';
 import { ensureDeepseekTtsProvider } from './voice/builtin-deepseek-tts.ts';
 import { ensureDshSpeechProvider } from './voice/builtin-dsh.ts';
 import { ensureEdgeProvider } from './voice/builtin-edge.ts';
+import { ensureWindowsTtsProvider } from './voice/builtin-windows.ts';
+import { ensureAzureProvider } from './voice/builtin-azure.ts';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import { createVoiceService } from './voice/speak.ts';
 import { createHearService } from './voice/hear.ts';
@@ -145,6 +147,16 @@ export function apply(ctx: any): void {
   // 内置语音实现与第三方走同一条注册路径：先登记，两个服务才解析得到各自的实现。
   // 识别那侧惰性依赖宿主服务，没装语音输入插件也能登记——调用时才回 unsupported。
   ensureEdgeProvider();
+  // Windows 内置语音：只有 win32 注册（System.Speech / SAPI），不需要密钥与配置。
+  ensureWindowsTtsProvider();
+  // Azure 语音：密钥与区域在独立模式设置页填写（存 standalone-ai.json）；
+  // DSH 宿主没有这套设置，回落到环境变量 AZURE_SPEECH_KEY / AZURE_SPEECH_REGION。
+  ensureAzureProvider(() => {
+    const saved = setup.standaloneAzureSpeech();
+    const key = saved?.key || process.env.AZURE_SPEECH_KEY || '';
+    const region = saved?.region || process.env.AZURE_SPEECH_REGION || '';
+    return key || region ? { key, region } : undefined;
+  });
   ensureDshSpeechProvider({ speechToText: () => setup.optionalService('speechToText') });
   // DeepSeek 官方语音：鉴权复用 DSH 的 DEEPSEEK_API_KEY，与余额那条路一致；
   // 独立模式依次借「语音专用 key」和「余额选 DeepSeek 时的那把」，最后才回落 DSH 凭据

@@ -47,6 +47,14 @@ export interface StandaloneBalanceAuth {
   apiKey: string;
 }
 
+/** 独立模式 Azure 语音服务（合成）的密钥与区域（由 standalone 的 standaloneAi 服务提供）。 */
+export interface StandaloneAzureSpeech {
+  /** 语音资源的订阅密钥；空串表示未保存。 */
+  key: string;
+  /** 资源区域（如 eastasia），终结点由它拼出；空串表示未配置。 */
+  region: string;
+}
+
 /** 装配产物：apply 后续逻辑与路由层共用的对象。 */
 export interface HostSetup {
   /** 本插件的数据根（配置与用户素材都收敛于此） */
@@ -73,6 +81,8 @@ export interface HostSetup {
   readonly standaloneAiBalance: (provider?: string) => StandaloneBalanceAuth | undefined;
   /** 独立模式单独保存的 DeepSeek 语音密钥；DSH 模式下为 undefined。 */
   readonly standaloneDeepseekKey: () => string | undefined;
+  /** 独立模式单独保存的 Azure 语音密钥与区域；DSH 模式下为 undefined。 */
+  readonly standaloneAzureSpeech: () => StandaloneAzureSpeech | undefined;
   /** 轮询快照 */
   readonly state: PollStateStore;
   /** 第三方菜单注册表 */
@@ -158,6 +168,12 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
     const service = optionalService('standaloneAi') as { deepseekKey?: () => string } | undefined;
     const key = service?.deepseekKey?.();
     return key ? key : undefined;
+  };
+
+  /** 独立模式单独保存的 Azure 语音密钥与区域（合成用）；DSH 宿主里是 undefined。 */
+  const standaloneAzureSpeech = (): StandaloneAzureSpeech | undefined => {
+    const service = optionalService('standaloneAi') as { azureSpeech?: () => StandaloneAzureSpeech } | undefined;
+    return service?.azureSpeech?.();
   };
 
   // 用户主配置（可编辑层）与文件宠物目录；配置读取/合并统一走 readAllConfig（./config）。
@@ -271,6 +287,7 @@ export function createHostSetup(ctx: HostSetupContext): HostSetup {
     standaloneAiPolicy,
     standaloneAiBalance,
     standaloneDeepseekKey,
+    standaloneAzureSpeech,
     state,
     menuRegistry,
     playback,

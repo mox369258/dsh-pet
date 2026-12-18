@@ -202,6 +202,8 @@ export function createStandaloneContext(options: StandaloneContextOptions): Stan
             balanceAuth: (provider?: string) => ai.balanceAuth(provider),
             // 语音专用密钥单独存：对话密钥属于用户选的任意服务商，不一定能用来调 DeepSeek 语音。
             deepseekKey: () => ai.deepseekKey(),
+            // Azure 语音的密钥与区域：独立模式单独存；DSH 宿主里没有这一套（回落到环境变量）。
+            azureSpeech: () => ai.azureSpeech(),
           },
         }
       : {}),
